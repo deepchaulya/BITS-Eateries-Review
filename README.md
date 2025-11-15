@@ -1,20 +1,22 @@
-# BITS Pilani Mess Review System
+# BITS Pilani Eateries Review System
 
-A comprehensive web application for BITS Pilani students to review and rate mess food items and eateries around campus. Built with React + Tailwind CSS frontend and Spring Boot backend with OAuth2 authentication.
+A comprehensive web application for BITS Pilani students to review and rate mess food items and eateries around campus. Built with React + Tailwind CSS frontend and Spring Boot backend with JWT and OAuth2 authentication.
 
 ## Project Overview
 
 This system allows BITS Pilani students to:
 - Sign up and sign in using their BITS email (@pilani.bits-pilani.ac.in)
-- Rate and review mess outlets and individual food items
-- Submit anonymous ratings or public reviews
-- View average ratings for food items and outlets
-- Real-time rating updates as more students participate
+- Browse mess outlets and eateries (Mess 1, Mess 2, FC, ANC, Rotunda, etc.)
+- Rate and review individual food items at each outlet
+- Submit ratings with comments and optional anonymity
+- View average ratings and reviews for food items
+- Track their own rating history
 
 Admin features:
-- Separate admin login
-- Delete inappropriate reviews
-- Moderate content
+- Dedicated admin dashboard
+- View and manage student complaints
+- Moderate content and delete inappropriate reviews
+- Monitor all ratings and feedback
 
 ## Tech Stack
 
@@ -105,31 +107,38 @@ Backend will be available at: **http://localhost:8080**
 
 ## Features Implemented
 
-### ✅ Phase 1: Authentication (Current)
-
-#### Frontend:
-- Sign Up page with BITS email validation
-- Sign In page with error handling
-- Form validation (client-side)
-- Responsive UI with Tailwind CSS
-- Navigation between pages
-
-#### Backend:
+### ✅ Authentication System
 - User registration with BITS email validation (@pilani.bits-pilani.ac.in)
 - Local authentication (email + password)
 - Google OAuth2 authentication (BITS email only)
 - JWT token generation and validation
-- Role-based access (STUDENT, ADMIN)
-- CORS configuration for frontend
-- H2 database with User entity
+- Role-based access control (STUDENT, ADMIN)
+- Protected routes and session management
 
-### 🔜 Phase 2: Upcoming Features
-- Mess and outlet management
-- Food item catalog
-- Rating system (1-5 stars)
-- Anonymous vs public reviews
+### ✅ Outlet Management
+- Browse all campus outlets (Mess 1, Mess 2, FC, ANC, Rotunda, etc.)
+- View outlet details and food items
+- Outlet categorization (Mess, Restaurant, Cafe, Food Court)
+- Search and filter outlets
+
+### ✅ Rating System
+- Rate food items (1-5 stars)
+- Submit detailed reviews with comments
+- Anonymous or public rating options
+- View average ratings for food items
 - Real-time rating aggregation
-- Admin dashboard for moderation
+- Personal rating history
+
+### ✅ Complaint System
+- Students can submit complaints about food quality or service
+- Admin dashboard to view and manage complaints
+- Complaint tracking and resolution
+
+### ✅ Admin Features
+- Dedicated admin dashboard
+- View all student complaints
+- Delete inappropriate ratings or reviews
+- Monitor system usage and feedback
 
 ## API Endpoints
 
@@ -137,6 +146,22 @@ Backend will be available at: **http://localhost:8080**
 - `POST /api/auth/signup` - Register new user
 - `POST /api/auth/signin` - Login user
 - `GET /oauth2/authorization/google` - Google OAuth2 login
+
+### Outlets
+- `GET /api/outlets` - Get all outlets
+- `GET /api/outlets/{id}` - Get outlet details
+- `GET /api/outlets/{id}/food-items` - Get food items for an outlet
+
+### Ratings
+- `POST /api/ratings` - Submit a rating
+- `GET /api/ratings/food-item/{id}` - Get ratings for a food item
+- `GET /api/ratings/user` - Get user's rating history
+- `DELETE /api/ratings/{id}` - Delete a rating (user/admin)
+
+### Complaints
+- `POST /api/complaints` - Submit a complaint
+- `GET /api/complaints` - Get all complaints (admin only)
+- `DELETE /api/complaints/{id}` - Delete a complaint (admin only)
 
 See [Backend README](./mess-review-backend/README.md) for detailed API documentation.
 
@@ -167,34 +192,33 @@ curl -X POST http://localhost:8080/api/auth/signup \
 
 ## Current Status
 
-**Frontend**: ✅ Sign Up and Sign In pages complete and functional
-**Backend**: ✅ Authentication system complete with JWT and OAuth2
-**Integration**: ✅ Complete - Frontend connected to backend with full authentication flow
-**Dashboard**: ✅ Protected dashboard page with user info and logout
+**Frontend**: ✅ Complete
+- Authentication (Sign Up, Sign In)
+- Outlet browsing and details
+- Food item ratings and reviews
+- Admin complaint management dashboard
+- User dashboard with rating history
 
-## Next Steps
+**Backend**: ✅ Complete
+- Authentication system with JWT and OAuth2
+- Outlet and food item management
+- Rating system with aggregation
+- Complaint submission and management
+- Role-based access control
 
-1. ~~**Connect Frontend to Backend**~~ ✅ **COMPLETED**
-   - ~~Add Axios for HTTP requests~~ ✅
-   - ~~Update SignUp/SignIn to call backend APIs~~ ✅
-   - ~~Store JWT token in localStorage~~ ✅
-   - ~~Add protected routes~~ ✅
+**Integration**: ✅ Complete
+- Full REST API integration
+- Protected routes for students and admins
+- Real-time data updates
 
-2. **Implement Mess/Outlet Features**
-   - Create outlet entity and repository
-   - Add outlet listing page
-   - Implement outlet selection
+## Database Schema
 
-3. **Build Rating System**
-   - Food item entity
-   - Rating entity (anonymous/public)
-   - Real-time average calculation
-   - Review submission form
-
-4. **Admin Features**
-   - Admin login page
-   - Review moderation dashboard
-   - Delete inappropriate content
+The system uses the following entities:
+- **User**: Student and admin accounts
+- **Outlet**: Campus eateries (Mess 1, Mess 2, FC, ANC, etc.)
+- **FoodItem**: Menu items available at outlets
+- **Rating**: Student reviews with ratings, comments, and anonymity settings
+- **Complaint**: Student feedback and issues for admin review
 
 ## Development Workflow
 
@@ -216,28 +240,19 @@ Then visit http://localhost:5174 in your browser.
 
 ## Testing
 
-See [TESTING.md](./TESTING.md) for a comprehensive testing guide including:
-- Authentication flow testing
-- Email validation tests
-- Protected routes verification
-- API testing with cURL
-- Troubleshooting common issues
-
 **Quick Test**:
-1. Start backend: `cd mess-review-backend && mvn spring-boot:run`
-2. Frontend is already running at http://localhost:5174
-3. Sign up with: `test@pilani.bits-pilani.ac.in`
-4. Should redirect to dashboard after successful registration
+1. Start backend: `cd mess-review-backend && .\run-backend.bat` (Windows) or `./mvnw spring-boot:run`
+2. Start frontend: `cd mess-review-app && npm run dev`
+3. Sign up with a BITS email: `yourname@pilani.bits-pilani.ac.in`
+4. Browse outlets and rate food items
+5. For admin features, create an admin account via API or database
 
-## Contributing
-
-This project follows a micro-step development approach:
-1. ✅ Frontend authentication pages
-2. ✅ Backend authentication system
-3. ✅ Frontend-Backend integration
-4. ⏳ Outlet and food item management
-5. ⏳ Rating and review system
-6. ⏳ Admin features
+**Testing the System**:
+- **Authentication**: Sign up/Sign in with BITS email
+- **Outlets**: Browse available eateries and view details
+- **Ratings**: Submit ratings for food items with optional anonymity
+- **Complaints**: Submit complaints as a student
+- **Admin**: Access admin dashboard to manage complaints
 
 ## License
 
