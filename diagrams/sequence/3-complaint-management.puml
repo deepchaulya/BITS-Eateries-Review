@@ -1,0 +1,326 @@
+@startuml Submit Complaint Flow
+title User Submits Complaint About Outlet
+
+actor User as Student
+participant "OutletDetails Page" as UI
+participant "complaintService" as ComplaintSvc
+participant "Axios" as Axios
+participant "JwtAuthenticationFilter" as JwtFilter
+participant "ComplaintController" as Controller
+participant "ComplaintService" as Service
+participant "UserRepository" as UserRepo
+participant "OutletRepository" as OutletRepo
+participant "ComplaintRepository" as ComplaintRepo
+database "Database" as DB
+
+Student -> UI: Click "File Complaint" button
+activate UI
+
+UI -> UI: Show complaint modal
+
+Student -> UI: Enter complaint text\nChoose anonymous option
+
+UI -> UI: Prepare ComplaintRequest\n{outletId, complaintText,\nisAnonymous}
+
+UI -> ComplaintSvc: createComplaint(complaintData)
+activate ComplaintSvc
+
+ComplaintSvc -> Axios: POST /api/complaints\nHeaders: {Authorization: Bearer <token>}\nBody: ComplaintRequest
+activate Axios
+
+Axios -> JwtFilter: Filter request
+activate JwtFilter
+JwtFilter -> JwtFilter: Extract & validate JWT
+JwtFilter -> JwtFilter: Extract user email
+JwtFilter -> JwtFilter: Set Authentication in\nSecurityContext
+JwtFilter -> Controller: Forward request
+deactivate JwtFilter
+
+activate Controller
+
+Controller -> Service: createComplaint(complaintRequest, email)
+activate Service
+
+Service -> UserRepo: findByEmail(email)
+activate UserRepo
+UserRepo -> DB: SELECT * FROM users\nWHERE email = ?
+activate DB
+DB --> UserRepo: User
+deactivate DB
+UserRepo --> Service: User
+deactivate UserRepo
+
+Service -> OutletRepo: findById(outletId)
+activate OutletRepo
+OutletRepo -> DB: SELECT * FROM outlets\nWHERE id = ?
+activate DB
+DB --> OutletRepo: Outlet
+deactivate DB
+OutletRepo --> Service: Optional<Outlet>
+deactivate OutletRepo
+
+Service -> Service: Create Complaint entity\n(user, outlet, complaintText,\nisAnonymous, isResolved=false)
+
+Service -> ComplaintRepo: save(complaint)
+activate ComplaintRepo
+ComplaintRepo -> DB: INSERT INTO complaints\n(user_id, outlet_id,\ncomplaint_text, is_anonymous,\nis_resolved, created_at)
+activate DB
+DB --> ComplaintRepo: Complaint entity
+deactivate DB
+ComplaintRepo --> Service: Complaint
+deactivate ComplaintRepo
+
+Service -> Service: Convert to ComplaintResponse\n(hide user name if anonymous)
+
+Service --> Controller: ComplaintResponse
+deactivate Service
+
+Controller --> Axios: 201 CREATED\nComplaintResponse
+deactivate Controller
+
+Axios --> ComplaintSvc: ComplaintResponse
+deactivate Axios
+
+ComplaintSvc --> UI: Success
+deactivate ComplaintSvc
+
+UI -> UI: Close complaint modal
+UI -> UI: Show success message
+UI --> Student: "Complaint submitted successfully"
+deactivate UI
+
+@enduml
+
+@startuml View Complaints - Admin
+title Admin Views All Complaints
+
+actor Admin
+participant "AdminComplaints Page" as UI
+participant "complaintService" as ComplaintSvc
+participant "Axios" as Axios
+participant "JwtAuthenticationFilter" as JwtFilter
+participant "SecurityConfig" as Security
+participant "ComplaintController" as Controller
+participant "ComplaintService" as Service
+participant "ComplaintRepository" as Repo
+database "Database" as DB
+
+Admin -> UI: Navigate to /admin/complaints
+activate UI
+
+UI -> UI: useEffect on component mount
+
+UI -> ComplaintSvc: getAllComplaints()
+activate ComplaintSvc
+
+ComplaintSvc -> Axios: GET /api/complaints/all\nHeaders: {Authorization: Bearer <token>}
+activate Axios
+
+Axios -> JwtFilter: Filter request
+activate JwtFilter
+JwtFilter -> JwtFilter: Extract & validate JWT
+JwtFilter -> JwtFilter: Load user details
+JwtFilter -> Security: Check authorization
+deactivate JwtFilter
+
+activate Security
+Security -> Security: Check user has ADMIN role\n@PreAuthorize("hasRole('ADMIN')")
+
+alt User has ADMIN role
+    Security -> Controller: Forward request
+    deactivate Security
+
+    activate Controller
+    Controller -> Service: getAllComplaints()
+    activate Service
+
+    Service -> Repo: findAll()
+    activate Repo
+    Repo -> DB: SELECT c.*, u.name, o.name\nFROM complaints c\nJOIN users u ON c.user_id = u.id\nJOIN outlets o ON c.outlet_id = o.id\nORDER BY c.created_at DESC
+    activate DB
+    DB --> Repo: List<Complaint>
+    deactivate DB
+    Repo --> Service: List<Complaint>
+    deactivate Repo
+
+    Service -> Service: Convert each to ComplaintResponse\n(hide user names for anonymous)
+    Service --> Controller: List<ComplaintResponse>
+    deactivate Service
+
+    Controller --> Axios: 200 OK\nList<ComplaintResponse>
+    deactivate Controller
+
+    Axios --> ComplaintSvc: Complaint list
+    deactivate Axios
+
+    ComplaintSvc --> UI: complaints[]
+    deactivate ComplaintSvc
+
+    UI -> UI: Render complaints table\n(unresolved first, then resolved)
+    UI --> Admin: Display all complaints
+
+else User does NOT have ADMIN role
+    Security --> Axios: 403 FORBIDDEN
+    deactivate Security
+    Axios --> ComplaintSvc: Error
+    deactivate Axios
+    ComplaintSvc --> UI: Error
+    deactivate ComplaintSvc
+    UI --> Admin: "Access Denied"
+end
+
+deactivate UI
+
+@enduml
+
+@startuml Resolve Complaint - Admin
+title Admin Resolves Complaint
+
+actor Admin
+participant "AdminComplaints Page" as UI
+participant "complaintService" as ComplaintSvc
+participant "Axios" as Axios
+participant "JwtAuthenticationFilter" as JwtFilter
+participant "SecurityConfig" as Security
+participant "ComplaintController" as Controller
+participant "ComplaintService" as Service
+participant "ComplaintRepository" as Repo
+database "Database" as DB
+
+Admin -> UI: Click "Resolve" button\non complaint
+activate UI
+
+UI -> ComplaintSvc: resolveComplaint(complaintId)
+activate ComplaintSvc
+
+ComplaintSvc -> Axios: PUT /api/complaints/resolve/{id}\nHeaders: {Authorization: Bearer <token>}
+activate Axios
+
+Axios -> JwtFilter: Filter request
+activate JwtFilter
+JwtFilter -> JwtFilter: Validate JWT token
+JwtFilter -> Security: Check authorization
+deactivate JwtFilter
+
+activate Security
+Security -> Security: Check ADMIN role\n@PreAuthorize("hasRole('ADMIN')")
+
+alt User has ADMIN role
+    Security -> Controller: Forward request
+    deactivate Security
+
+    activate Controller
+    Controller -> Service: resolveComplaint(id)
+    activate Service
+
+    Service -> Repo: findById(id)
+    activate Repo
+    Repo -> DB: SELECT * FROM complaints\nWHERE id = ?
+    activate DB
+    DB --> Repo: Complaint
+    deactivate DB
+    Repo --> Service: Optional<Complaint>
+    deactivate Repo
+
+    Service -> Service: Set isResolved = true\nSet updatedAt = now()
+
+    Service -> Repo: save(complaint)
+    activate Repo
+    Repo -> DB: UPDATE complaints\nSET is_resolved = true,\nupdated_at = ?\nWHERE id = ?
+    activate DB
+    DB --> Repo: Updated Complaint
+    deactivate DB
+    Repo --> Service: Complaint
+    deactivate Repo
+
+    Service -> Service: Convert to ComplaintResponse
+    Service --> Controller: ComplaintResponse
+    deactivate Service
+
+    Controller --> Axios: 200 OK\nComplaintResponse
+    deactivate Controller
+
+    Axios --> ComplaintSvc: Updated complaint
+    deactivate Axios
+
+    ComplaintSvc --> UI: Success
+    deactivate ComplaintSvc
+
+    UI -> UI: Update complaint status in UI\n(move to resolved section)
+    UI --> Admin: "Complaint resolved successfully"
+
+else User does NOT have ADMIN role
+    Security --> Axios: 403 FORBIDDEN
+    deactivate Security
+    Axios --> ComplaintSvc: Error
+    deactivate Axios
+    ComplaintSvc --> UI: Error
+    deactivate ComplaintSvc
+    UI --> Admin: "Access Denied"
+end
+
+deactivate UI
+
+@enduml
+
+@startuml View User's Own Complaints
+title User Views Their Own Complaints
+
+actor User as Student
+participant "Outlets/Dashboard Page" as UI
+participant "complaintService" as ComplaintSvc
+participant "Axios" as Axios
+participant "JwtAuthenticationFilter" as JwtFilter
+participant "ComplaintController" as Controller
+participant "ComplaintService" as Service
+participant "ComplaintRepository" as Repo
+database "Database" as DB
+
+Student -> UI: Click "My Complaints"
+activate UI
+
+UI -> ComplaintSvc: getUserComplaints()
+activate ComplaintSvc
+
+ComplaintSvc -> Axios: GET /api/complaints/user\nHeaders: {Authorization: Bearer <token>}
+activate Axios
+
+Axios -> JwtFilter: Filter request
+activate JwtFilter
+JwtFilter -> JwtFilter: Extract & validate JWT
+JwtFilter -> JwtFilter: Extract user email
+JwtFilter -> Controller: Forward request
+deactivate JwtFilter
+
+activate Controller
+
+Controller -> Service: getUserComplaints(email)
+activate Service
+
+Service -> Repo: findByUserEmail(email)
+activate Repo
+Repo -> DB: SELECT c.*, o.name\nFROM complaints c\nJOIN users u ON c.user_id = u.id\nJOIN outlets o ON c.outlet_id = o.id\nWHERE u.email = ?\nORDER BY c.created_at DESC
+activate DB
+DB --> Repo: List<Complaint>
+deactivate DB
+Repo --> Service: List<Complaint>
+deactivate Repo
+
+Service -> Service: Convert to ComplaintResponse list
+Service --> Controller: List<ComplaintResponse>
+deactivate Service
+
+Controller --> Axios: 200 OK\nList<ComplaintResponse>
+deactivate Controller
+
+Axios --> ComplaintSvc: Complaint list
+deactivate Axios
+
+ComplaintSvc --> UI: complaints[]
+deactivate ComplaintSvc
+
+UI -> UI: Display user's complaints\n(with resolution status)
+UI --> Student: Show complaints list
+deactivate UI
+
+@enduml

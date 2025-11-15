@@ -1,0 +1,349 @@
+@startuml BITS_Mess_Review_System_Class_Diagram
+
+' Entity Layer
+package "Entity Layer" {
+    enum Role {
+        STUDENT
+        ADMIN
+    }
+
+    enum OutletType {
+        MESS
+        RESTAURANT
+    }
+
+    class User {
+        -id: Long
+        -name: String
+        -email: String
+        -password: String
+        -role: Role
+        -emailVerified: Boolean
+        -provider: String
+        -providerId: String
+        -isActive: Boolean
+        -createdAt: LocalDateTime
+        -updatedAt: LocalDateTime
+        +getId(): Long
+        +getName(): String
+        +getEmail(): String
+        +getRole(): Role
+    }
+
+    class Outlet {
+        -id: Long
+        -name: String
+        -type: OutletType
+        -description: String
+        -averageRating: Double
+        -totalRatings: Integer
+        -createdAt: LocalDateTime
+        -updatedAt: LocalDateTime
+        +getId(): Long
+        +getName(): String
+        +getType(): OutletType
+        +getAverageRating(): Double
+    }
+
+    class FoodItem {
+        -id: Long
+        -name: String
+        -description: String
+        -averageRating: Double
+        -totalRatings: Integer
+        -createdAt: LocalDateTime
+        -updatedAt: LocalDateTime
+        +getId(): Long
+        +getName(): String
+        +getAverageRating(): Double
+    }
+
+    class Rating {
+        -id: Long
+        -stars: Integer
+        -reviewText: String
+        -isAnonymous: Boolean
+        -createdAt: LocalDateTime
+        -updatedAt: LocalDateTime
+        +getId(): Long
+        +getStars(): Integer
+        +getReviewText(): String
+        +isAnonymous(): Boolean
+    }
+
+    class Complaint {
+        -id: Long
+        -complaintText: String
+        -isAnonymous: Boolean
+        -isResolved: Boolean
+        -createdAt: LocalDateTime
+        -updatedAt: LocalDateTime
+        +getId(): Long
+        +getComplaintText(): String
+        +isResolved(): Boolean
+    }
+}
+
+' Repository Layer
+package "Repository Layer" {
+    interface UserRepository {
+        +findByEmail(String): Optional<User>
+        +existsByEmail(String): Boolean
+    }
+
+    interface OutletRepository {
+        +findByType(OutletType): List<Outlet>
+        +findAllByOrderByAverageRatingDesc(): List<Outlet>
+    }
+
+    interface FoodItemRepository {
+        +findByOutletId(Long): List<FoodItem>
+        +findByOutletIdOrderByAverageRatingDesc(Long): List<FoodItem>
+    }
+
+    interface RatingRepository {
+        +findByOutletId(Long): List<Rating>
+        +findByFoodItemId(Long): List<Rating>
+        +findByUserIdAndOutletId(Long, Long): Optional<Rating>
+        +findByUserIdAndFoodItemId(Long, Long): Optional<Rating>
+    }
+
+    interface ComplaintRepository {
+        +findByOutletId(Long): List<Complaint>
+        +findByOutletIdOrderByCreatedAtDesc(Long): List<Complaint>
+        +findAllByOrderByCreatedAtDesc(): List<Complaint>
+    }
+}
+
+' Service Layer
+package "Service Layer" {
+    class AuthService {
+        -userRepository: UserRepository
+        -passwordEncoder: PasswordEncoder
+        -jwtUtil: JwtUtil
+        -authenticationManager: AuthenticationManager
+        +signUp(SignUpRequest): AuthResponse
+        +signIn(SignInRequest): AuthResponse
+    }
+
+    class OutletService {
+        -outletRepository: OutletRepository
+        +getAllOutlets(): List<Outlet>
+        +getOutletById(Long): Outlet
+        +getOutletsByType(OutletType): List<Outlet>
+        +getOutletsSortedByRating(): List<Outlet>
+    }
+
+    class RatingService {
+        -ratingRepository: RatingRepository
+        -outletRepository: OutletRepository
+        -foodItemRepository: FoodItemRepository
+        -userRepository: UserRepository
+        +rateOutlet(Long, RatingRequest): RatingResponse
+        +rateFoodItem(Long, RatingRequest): RatingResponse
+        +getOutletRatings(Long): List<RatingResponse>
+        +getFoodItemRatings(Long): List<RatingResponse>
+        +deleteRating(Long): void
+        -updateOutletAverageRating(Long): void
+        -updateFoodItemAverageRating(Long): void
+    }
+
+    class ComplaintService {
+        -complaintRepository: ComplaintRepository
+        -outletRepository: OutletRepository
+        -userRepository: UserRepository
+        +createComplaint(Long, ComplaintRequest): ComplaintResponse
+        +getAllComplaints(): List<ComplaintResponse>
+        +getComplaintsByOutlet(Long): List<ComplaintResponse>
+        +resolveComplaint(Long): ComplaintResponse
+        +deleteComplaint(Long): void
+    }
+}
+
+' Controller Layer
+package "Controller Layer" {
+    class AuthController {
+        -authService: AuthService
+        +signUp(SignUpRequest): ResponseEntity<AuthResponse>
+        +signIn(SignInRequest): ResponseEntity<AuthResponse>
+    }
+
+    class OutletController {
+        -outletService: OutletService
+        +getAllOutlets(): ResponseEntity<List<Outlet>>
+        +getOutletById(Long): ResponseEntity<Outlet>
+        +getOutletsByType(OutletType): ResponseEntity<List<Outlet>>
+    }
+
+    class RatingController {
+        -ratingService: RatingService
+        +rateOutlet(RatingRequest, Principal): ResponseEntity<RatingResponse>
+        +rateFoodItem(RatingRequest, Principal): ResponseEntity<RatingResponse>
+        +getOutletRatings(Long): ResponseEntity<List<RatingResponse>>
+        +deleteRating(Long): ResponseEntity<Void>
+    }
+
+    class ComplaintController {
+        -complaintService: ComplaintService
+        +createComplaint(ComplaintRequest, Principal): ResponseEntity<ComplaintResponse>
+        +getAllComplaints(): ResponseEntity<List<ComplaintResponse>>
+        +resolveComplaint(Long): ResponseEntity<ComplaintResponse>
+        +deleteComplaint(Long): ResponseEntity<Void>
+    }
+}
+
+' Security Layer
+package "Security Layer" {
+    class CustomUserDetails {
+        -user: User
+        +getAuthorities(): Collection<GrantedAuthority>
+        +getUsername(): String
+        +getPassword(): String
+        +getUser(): User
+    }
+
+    class CustomUserDetailsService {
+        -userRepository: UserRepository
+        +loadUserByUsername(String): UserDetails
+    }
+
+    class JwtUtil {
+        +generateToken(String, String): String
+        +extractUsername(String): String
+        +extractRole(String): String
+        +validateToken(String, UserDetails): Boolean
+    }
+
+    class JwtAuthenticationFilter {
+        -jwtUtil: JwtUtil
+        -userDetailsService: CustomUserDetailsService
+        +doFilterInternal(HttpServletRequest, HttpServletResponse, FilterChain): void
+    }
+
+    class OAuth2LoginSuccessHandler {
+        -jwtUtil: JwtUtil
+        -userRepository: UserRepository
+        +onAuthenticationSuccess(HttpServletRequest, HttpServletResponse, Authentication): void
+    }
+}
+
+' DTO Layer
+package "DTO Layer" {
+    class SignUpRequest {
+        -name: String
+        -email: String
+        -password: String
+    }
+
+    class SignInRequest {
+        -email: String
+        -password: String
+    }
+
+    class AuthResponse {
+        -token: String
+        -type: String
+        -id: Long
+        -name: String
+        -email: String
+        -role: String
+    }
+
+    class RatingRequest {
+        -outletId: Long
+        -foodItemId: Long
+        -stars: Integer
+        -reviewText: String
+        -isAnonymous: Boolean
+    }
+
+    class RatingResponse {
+        -id: Long
+        -stars: Integer
+        -reviewText: String
+        -isAnonymous: Boolean
+        -userName: String
+        -foodItemName: String
+        -createdAt: LocalDateTime
+        -updatedAt: LocalDateTime
+    }
+
+    class ComplaintRequest {
+        -outletId: Long
+        -complaintText: String
+        -isAnonymous: Boolean
+    }
+
+    class ComplaintResponse {
+        -id: Long
+        -outletId: Long
+        -outletName: String
+        -complaintText: String
+        -userName: String
+        -isAnonymous: Boolean
+        -isResolved: Boolean
+        -createdAt: LocalDateTime
+        -updatedAt: LocalDateTime
+    }
+
+    class ErrorResponse {
+        -status: Integer
+        -error: String
+        -message: String
+        -path: String
+    }
+}
+
+' Relationships - Entity Layer
+User --> Role : has
+Outlet --> OutletType : has
+User "1" --> "*" Rating : creates
+User "1" --> "*" Complaint : submits
+Outlet "1" --> "*" FoodItem : contains
+Outlet "1" o-- "*" Rating : receives
+Outlet "1" o-- "*" Complaint : receives
+FoodItem "1" o-- "*" Rating : receives
+
+' Relationships - Repository Layer
+UserRepository ..> User : manages
+OutletRepository ..> Outlet : manages
+FoodItemRepository ..> FoodItem : manages
+RatingRepository ..> Rating : manages
+ComplaintRepository ..> Complaint : manages
+
+' Relationships - Service Layer
+AuthService --> UserRepository : uses
+AuthService --> JwtUtil : uses
+OutletService --> OutletRepository : uses
+RatingService --> RatingRepository : uses
+RatingService --> OutletRepository : uses
+RatingService --> FoodItemRepository : uses
+RatingService --> UserRepository : uses
+ComplaintService --> ComplaintRepository : uses
+ComplaintService --> OutletRepository : uses
+ComplaintService --> UserRepository : uses
+
+' Relationships - Controller Layer
+AuthController --> AuthService : delegates
+OutletController --> OutletService : delegates
+RatingController --> RatingService : delegates
+ComplaintController --> ComplaintService : delegates
+
+' Relationships - Security Layer
+CustomUserDetails --> User : wraps
+CustomUserDetailsService --> UserRepository : uses
+JwtAuthenticationFilter --> JwtUtil : uses
+JwtAuthenticationFilter --> CustomUserDetailsService : uses
+OAuth2LoginSuccessHandler --> JwtUtil : uses
+OAuth2LoginSuccessHandler --> UserRepository : uses
+
+' Relationships - DTOs
+AuthController ..> SignUpRequest : receives
+AuthController ..> SignInRequest : receives
+AuthController ..> AuthResponse : returns
+RatingController ..> RatingRequest : receives
+RatingController ..> RatingResponse : returns
+ComplaintController ..> ComplaintRequest : receives
+ComplaintController ..> ComplaintResponse : returns
+
+@enduml

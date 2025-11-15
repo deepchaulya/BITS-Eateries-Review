@@ -1,0 +1,531 @@
+@startuml Full Mess Review System - Complete Flow
+title Complete Mess Review System - End-to-End Sequence Diagram
+
+' Define actors and participants
+actor "Student User" as Student
+actor "Admin User" as Admin
+
+box "Frontend (React)" #LightBlue
+    participant "Browser" as Browser
+    participant "React Components\n(Pages/UI)" as UI
+    participant "AuthContext\n(State Management)" as Context
+    participant "API Services\n(authService,\noutletService,\nratingService,\ncomplaintService)" as Services
+    participant "Axios\n(HTTP Client)" as Axios
+end box
+
+box "Security Layer" #LightYellow
+    participant "JwtAuthenticationFilter" as JwtFilter
+    participant "Spring Security\nConfig" as Security
+    participant "CustomUserDetailsService" as UserDetailsService
+    participant "JwtUtil" as JWT
+    participant "OAuth2LoginSuccessHandler" as OAuth2Handler
+end box
+
+box "Backend (Spring Boot)" #LightGreen
+    participant "Controllers\n(AuthController,\nOutletController,\nRatingController,\nComplaintController)" as Controllers
+    participant "Services\n(AuthService,\nOutletService,\nRatingService,\nComplaintService)" as BackendServices
+    participant "Repositories\n(UserRepository,\nOutletRepository,\nFoodItemRepository,\nRatingRepository,\nComplaintRepository)" as Repositories
+end box
+
+box "Data Layer" #LightGray
+    database "Database\n(PostgreSQL/MySQL)" as DB
+end box
+
+participant "Google OAuth2" as Google
+
+== Phase 1: User Registration and Authentication ==
+
+Student -> Browser: Access application (https://app.com)
+activate Browser
+Browser -> UI: Load React App
+activate UI
+UI -> UI: Check AuthContext for token
+UI --> Browser: Show SignUp/SignIn page
+Browser --> Student: Display login options
+
+Student -> UI: Enter registration details\n(name, email, password)
+UI -> Services: authService.signUp(userData)
+activate Services
+Services -> Axios: POST /api/auth/signup\n{name, email, password}
+activate Axios
+Axios -> Controllers: signUp(SignUpRequest)
+activate Controllers
+Controllers -> BackendServices: signUp(signUpRequest)
+activate BackendServices
+BackendServices -> Repositories: existsByEmail(email)
+activate Repositories
+Repositories -> DB: Query users table
+activate DB
+DB --> Repositories: false
+deactivate DB
+Repositories --> BackendServices: User does not exist
+deactivate Repositories
+
+BackendServices -> BackendServices: Encode password (BCrypt)
+BackendServices -> Repositories: save(new User)
+activate Repositories
+Repositories -> DB: INSERT INTO users
+activate DB
+DB --> Repositories: User entity saved
+deactivate DB
+Repositories --> BackendServices: User
+deactivate Repositories
+
+BackendServices -> JWT: generateToken(email)
+activate JWT
+JWT --> BackendServices: JWT token
+deactivate JWT
+
+BackendServices --> Controllers: AuthResponse(token, email, name, role)
+deactivate BackendServices
+Controllers --> Axios: 200 OK + AuthResponse
+deactivate Controllers
+Axios --> Services: AuthResponse
+deactivate Axios
+Services --> UI: {token, user}
+deactivate Services
+
+UI -> Context: login(token, user)
+activate Context
+Context -> Context: Store token in\nlocalStorage
+Context --> UI: Authentication state updated
+deactivate Context
+
+UI -> UI: Navigate to /dashboard
+UI --> Browser: Display Dashboard
+deactivate UI
+Browser --> Student: Welcome to Dashboard
+
+== Phase 2: Alternative - OAuth2 Google Login ==
+
+Student -> Browser: Click "Sign in with Google"
+activate Browser
+Browser -> UI: Initiate OAuth2 flow
+activate UI
+UI --> Browser: Redirect to Google
+deactivate UI
+Browser -> Google: OAuth2 authorization request
+activate Google
+Google --> Browser: Google login page
+deactivate Google
+Browser --> Student: Enter Google credentials
+
+Student -> Google: Authenticate
+activate Google
+Google -> Google: Verify credentials
+Google --> Browser: Authorization code
+deactivate Google
+
+Browser -> Security: Redirect with auth code
+activate Security
+Security -> Google: Exchange code for token
+activate Google
+Google --> Security: Access token + User info
+deactivate Google
+
+Security -> OAuth2Handler: onAuthenticationSuccess(OAuth2User)
+activate OAuth2Handler
+OAuth2Handler -> Repositories: findByEmail(email)
+activate Repositories
+Repositories -> DB: Query users
+activate DB
+DB --> Repositories: User or null
+deactivate DB
+Repositories --> OAuth2Handler: Optional<User>
+deactivate Repositories
+
+alt User does not exist
+    OAuth2Handler -> Repositories: save(new User from OAuth2)
+    activate Repositories
+    Repositories -> DB: INSERT INTO users
+    activate DB
+    DB --> Repositories: User
+    deactivate DB
+    Repositories --> OAuth2Handler: User
+    deactivate Repositories
+end
+
+OAuth2Handler -> JWT: generateToken(email)
+activate JWT
+JWT --> OAuth2Handler: JWT token
+deactivate JWT
+
+OAuth2Handler --> Security: Redirect to frontend with token
+deactivate OAuth2Handler
+Security --> Browser: Redirect to https://app.com?token=...
+deactivate Security
+
+Browser -> UI: Extract token from URL
+activate UI
+UI -> Context: login(token, user)
+activate Context
+Context --> UI: State updated
+deactivate Context
+UI --> Browser: Display Dashboard
+deactivate UI
+Browser --> Student: Welcome
+
+== Phase 3: Browse and View Outlets ==
+
+Student -> Browser: Navigate to Outlets page
+activate Browser
+Browser -> UI: Load Outlets component
+activate UI
+
+UI -> Services: outletService.getAllOutlets()
+activate Services
+Services -> Axios: GET /api/outlets\nHeaders: {Authorization: Bearer <token>}
+activate Axios
+
+Axios -> JwtFilter: HTTP Request with JWT
+activate JwtFilter
+JwtFilter -> JwtFilter: Extract JWT from\nAuthorization header
+JwtFilter -> JWT: validateToken(token)
+activate JWT
+JWT -> JWT: Verify signature & expiration
+JWT --> JwtFilter: Valid
+deactivate JWT
+
+JwtFilter -> UserDetailsService: loadUserByUsername(email)
+activate UserDetailsService
+UserDetailsService -> Repositories: findByEmail(email)
+activate Repositories
+Repositories -> DB: Query users
+activate DB
+DB --> Repositories: User
+deactivate DB
+Repositories --> UserDetailsService: User
+deactivate Repositories
+UserDetailsService --> JwtFilter: CustomUserDetails
+deactivate UserDetailsService
+
+JwtFilter -> JwtFilter: Set Authentication in\nSecurityContext
+JwtFilter -> Controllers: Forward request
+deactivate JwtFilter
+
+activate Controllers
+Controllers -> BackendServices: getAllOutlets()
+activate BackendServices
+BackendServices -> Repositories: findAll()
+activate Repositories
+Repositories -> DB: SELECT * FROM outlets
+activate DB
+DB --> Repositories: List<Outlet>
+deactivate DB
+Repositories --> BackendServices: List<Outlet>
+deactivate Repositories
+
+BackendServices --> Controllers: List<Outlet>
+deactivate BackendServices
+Controllers --> Axios: 200 OK + List<Outlet>
+deactivate Controllers
+Axios --> Services: Outlet data
+deactivate Axios
+Services --> UI: outlets[]
+deactivate Services
+
+UI -> UI: Render outlets with\nratings and details
+UI --> Browser: Display outlets list
+deactivate UI
+Browser --> Student: Show all outlets
+
+== Phase 4: View Outlet Details and Submit Rating ==
+
+Student -> Browser: Click on an outlet
+activate Browser
+Browser -> UI: Navigate to /outlets/:id
+activate UI
+
+UI -> Services: outletService.getOutletById(id)
+activate Services
+Services -> Axios: GET /api/outlets/{id}\nHeaders: {Authorization: Bearer <token>}
+activate Axios
+Axios -> JwtFilter: Request with JWT
+activate JwtFilter
+JwtFilter -> JwtFilter: Validate token
+JwtFilter -> Controllers: Forward
+deactivate JwtFilter
+
+activate Controllers
+Controllers -> BackendServices: getOutletById(id)
+activate BackendServices
+BackendServices -> Repositories: findById(id)
+activate Repositories
+Repositories -> DB: SELECT outlet with\nJOINs (food_items, ratings)
+activate DB
+DB --> Repositories: Outlet + FoodItems + Ratings
+deactivate DB
+Repositories --> BackendServices: Outlet
+deactivate Repositories
+BackendServices --> Controllers: Outlet
+deactivate BackendServices
+Controllers --> Axios: 200 OK + Outlet data
+deactivate Controllers
+Axios --> Services: Outlet details
+deactivate Axios
+Services --> UI: {outlet, foodItems, ratings}
+deactivate Services
+
+UI --> Browser: Display outlet details,\nfood items, and ratings
+deactivate UI
+Browser --> Student: Show full outlet page
+
+Student -> Browser: Select stars and write review
+activate Browser
+Browser -> UI: Submit rating form
+activate UI
+
+UI -> Services: ratingService.createRating(ratingData)
+activate Services
+Services -> Axios: POST /api/ratings\nHeaders: {Authorization: Bearer <token>}\nBody: {outletId, stars, reviewText}
+activate Axios
+Axios -> JwtFilter: Request with JWT
+activate JwtFilter
+JwtFilter -> JwtFilter: Validate and authenticate
+JwtFilter -> Controllers: Forward
+deactivate JwtFilter
+
+activate Controllers
+Controllers -> BackendServices: createRating(ratingRequest, email)
+activate BackendServices
+
+BackendServices -> Repositories: findByEmail(email)
+activate Repositories
+Repositories -> DB: Get user
+activate DB
+DB --> Repositories: User
+deactivate DB
+Repositories --> BackendServices: User
+deactivate Repositories
+
+BackendServices -> Repositories: findById(outletId)
+activate Repositories
+Repositories -> DB: Get outlet
+activate DB
+DB --> Repositories: Outlet
+deactivate DB
+Repositories --> BackendServices: Outlet
+deactivate Repositories
+
+BackendServices -> BackendServices: Create Rating entity
+BackendServices -> Repositories: save(rating)
+activate Repositories
+Repositories -> DB: INSERT INTO ratings
+activate DB
+DB --> Repositories: Rating saved
+deactivate DB
+Repositories --> BackendServices: Rating
+deactivate Repositories
+
+BackendServices -> BackendServices: Calculate new average rating
+BackendServices -> Repositories: update(outlet with new avg)
+activate Repositories
+Repositories -> DB: UPDATE outlets\nSET average_rating, total_ratings
+activate DB
+DB --> Repositories: Updated
+deactivate DB
+Repositories --> BackendServices: Success
+deactivate Repositories
+
+BackendServices --> Controllers: RatingResponse
+deactivate BackendServices
+Controllers --> Axios: 201 CREATED + RatingResponse
+deactivate Controllers
+Axios --> Services: Success
+deactivate Axios
+Services --> UI: Rating created
+deactivate Services
+
+UI -> UI: Refresh ratings display
+UI --> Browser: Show updated ratings
+deactivate UI
+Browser --> Student: Rating submitted successfully
+
+== Phase 5: Submit Complaint ==
+
+Student -> Browser: Click "File Complaint"
+activate Browser
+Browser -> UI: Show complaint modal
+activate UI
+
+Student -> UI: Enter complaint text
+
+UI -> Services: complaintService.createComplaint(complaintData)
+activate Services
+Services -> Axios: POST /api/complaints\nHeaders: {Authorization: Bearer <token>}\nBody: {outletId, complaintText, isAnonymous}
+activate Axios
+Axios -> JwtFilter: Request with JWT
+activate JwtFilter
+JwtFilter -> JwtFilter: Authenticate
+JwtFilter -> Controllers: Forward
+deactivate JwtFilter
+
+activate Controllers
+Controllers -> BackendServices: createComplaint(request, email)
+activate BackendServices
+BackendServices -> Repositories: findByEmail(email)
+activate Repositories
+Repositories -> DB: Get user
+activate DB
+DB --> Repositories: User
+deactivate DB
+Repositories --> BackendServices: User
+deactivate Repositories
+
+BackendServices -> Repositories: save(complaint)
+activate Repositories
+Repositories -> DB: INSERT INTO complaints
+activate DB
+DB --> Repositories: Complaint saved
+deactivate DB
+Repositories --> BackendServices: Complaint
+deactivate Repositories
+
+BackendServices --> Controllers: ComplaintResponse
+deactivate BackendServices
+Controllers --> Axios: 201 CREATED
+deactivate Controllers
+Axios --> Services: Success
+deactivate Axios
+Services --> UI: Complaint submitted
+deactivate Services
+
+UI --> Browser: Show success message
+deactivate UI
+Browser --> Student: Complaint filed
+
+== Phase 6: Admin Views and Resolves Complaints ==
+
+Admin -> Browser: Navigate to /admin/complaints
+activate Browser
+Browser -> UI: Load AdminComplaints page
+activate UI
+
+UI -> Services: complaintService.getAllComplaints()
+activate Services
+Services -> Axios: GET /api/complaints/all\nHeaders: {Authorization: Bearer <token>}
+activate Axios
+Axios -> JwtFilter: Request with JWT
+activate JwtFilter
+JwtFilter -> JwtFilter: Validate token
+JwtFilter -> Security: Check authorization
+deactivate JwtFilter
+
+activate Security
+Security -> Security: Verify ADMIN role\n@PreAuthorize("hasRole('ADMIN')")
+
+alt Has ADMIN role
+    Security -> Controllers: Forward request
+    deactivate Security
+
+    activate Controllers
+    Controllers -> BackendServices: getAllComplaints()
+    activate BackendServices
+    BackendServices -> Repositories: findAll()
+    activate Repositories
+    Repositories -> DB: SELECT all complaints\nwith JOINs
+    activate DB
+    DB --> Repositories: List<Complaint>
+    deactivate DB
+    Repositories --> BackendServices: Complaints
+    deactivate Repositories
+    BackendServices --> Controllers: List<ComplaintResponse>
+    deactivate BackendServices
+    Controllers --> Axios: 200 OK + Complaints
+    deactivate Controllers
+    Axios --> Services: Complaints list
+    deactivate Axios
+    Services --> UI: complaints[]
+    deactivate Services
+
+    UI --> Browser: Display all complaints
+    deactivate UI
+    Browser --> Admin: Show complaints table
+
+else Not ADMIN
+    Security --> Axios: 403 FORBIDDEN
+    deactivate Security
+    Axios --> Services: Access denied error
+    deactivate Axios
+    Services --> UI: Error
+    deactivate Services
+    UI --> Browser: Access denied
+    deactivate UI
+    Browser --> Admin: "Access Denied"
+end
+
+Admin -> Browser: Click "Resolve" on complaint
+activate Browser
+Browser -> UI: Handle resolve action
+activate UI
+
+UI -> Services: complaintService.resolveComplaint(id)
+activate Services
+Services -> Axios: PUT /api/complaints/resolve/{id}\nHeaders: {Authorization: Bearer <token>}
+activate Axios
+Axios -> JwtFilter: Request with JWT
+activate JwtFilter
+JwtFilter -> Security: Check ADMIN role
+deactivate JwtFilter
+
+activate Security
+Security -> Controllers: Forward if authorized
+deactivate Security
+
+activate Controllers
+Controllers -> BackendServices: resolveComplaint(id)
+activate BackendServices
+BackendServices -> Repositories: findById(id)
+activate Repositories
+Repositories -> DB: Get complaint
+activate DB
+DB --> Repositories: Complaint
+deactivate DB
+Repositories --> BackendServices: Complaint
+deactivate Repositories
+
+BackendServices -> BackendServices: Set isResolved = true
+BackendServices -> Repositories: save(complaint)
+activate Repositories
+Repositories -> DB: UPDATE complaints\nSET is_resolved = true
+activate DB
+DB --> Repositories: Updated
+deactivate DB
+Repositories --> BackendServices: Complaint
+deactivate Repositories
+
+BackendServices --> Controllers: ComplaintResponse
+deactivate BackendServices
+Controllers --> Axios: 200 OK
+deactivate Controllers
+Axios --> Services: Success
+deactivate Axios
+Services --> UI: Complaint resolved
+deactivate Services
+
+UI -> UI: Update UI status
+UI --> Browser: Show resolved status
+deactivate UI
+Browser --> Admin: Complaint marked as resolved
+deactivate Browser
+
+== Phase 7: User Logout ==
+
+Student -> Browser: Click logout
+activate Browser
+Browser -> UI: Handle logout
+activate UI
+UI -> Context: logout()
+activate Context
+Context -> Context: Clear token from\nlocalStorage
+Context -> Context: Clear user state
+Context --> UI: Logged out
+deactivate Context
+
+UI -> UI: Navigate to /signin
+UI --> Browser: Show login page
+deactivate UI
+Browser --> Student: Logged out successfully
+deactivate Browser
+
+@enduml

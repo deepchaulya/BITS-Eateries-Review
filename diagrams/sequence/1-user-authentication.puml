@@ -1,0 +1,165 @@
+@startuml User Authentication - Sign Up
+title User Sign Up Flow
+
+actor User
+participant "SignUp Page" as UI
+participant "authService" as AuthSvc
+participant "Axios" as Axios
+participant "AuthController" as Controller
+participant "AuthService" as Service
+participant "UserRepository" as Repo
+participant "PasswordEncoder" as Encoder
+participant "JwtUtil" as JWT
+database "Database" as DB
+
+User -> UI: Enter registration details\n(name, email, password)
+activate UI
+
+UI -> UI: Validate form input
+UI -> AuthSvc: signUp(userData)
+activate AuthSvc
+
+AuthSvc -> Axios: POST /api/auth/signup\n{name, email, password}
+activate Axios
+
+Axios -> Controller: signUp(SignUpRequest)
+activate Controller
+
+Controller -> Service: signUp(signUpRequest)
+activate Service
+
+Service -> Repo: existsByEmail(email)
+activate Repo
+Repo -> DB: SELECT * FROM users\nWHERE email = ?
+activate DB
+DB --> Repo: false
+deactivate DB
+Repo --> Service: false
+deactivate Repo
+
+Service -> Encoder: encode(password)
+activate Encoder
+Encoder --> Service: encodedPassword
+deactivate Encoder
+
+Service -> Repo: save(user)
+activate Repo
+Repo -> DB: INSERT INTO users\n(name, email, password, role)
+activate DB
+DB --> Repo: User entity
+deactivate DB
+Repo --> Service: User
+deactivate Repo
+
+Service -> JWT: generateToken(email)
+activate JWT
+JWT --> Service: JWT token
+deactivate JWT
+
+Service --> Controller: AuthResponse\n(token, email, name, role)
+deactivate Service
+
+Controller --> Axios: 200 OK\nAuthResponse
+deactivate Controller
+
+Axios --> AuthSvc: AuthResponse
+deactivate Axios
+
+AuthSvc --> UI: {token, user}
+deactivate AuthSvc
+
+UI -> UI: Store token in\nAuthContext & localStorage
+UI -> UI: Navigate to /dashboard
+deactivate UI
+
+User -> UI: View Dashboard
+
+@enduml
+
+@startuml User Authentication - Sign In
+title User Sign In Flow (JWT)
+
+actor User
+participant "SignIn Page" as UI
+participant "authService" as AuthSvc
+participant "Axios" as Axios
+participant "AuthController" as Controller
+participant "AuthService" as Service
+participant "AuthenticationManager" as AuthMgr
+participant "CustomUserDetailsService" as UserDetails
+participant "UserRepository" as Repo
+participant "JwtUtil" as JWT
+database "Database" as DB
+
+User -> UI: Enter credentials\n(email, password)
+activate UI
+
+UI -> UI: Validate form input
+UI -> AuthSvc: signIn(credentials)
+activate AuthSvc
+
+AuthSvc -> Axios: POST /api/auth/signin\n{email, password}
+activate Axios
+
+Axios -> Controller: signIn(SignInRequest)
+activate Controller
+
+Controller -> Service: signIn(signInRequest)
+activate Service
+
+Service -> AuthMgr: authenticate(\nUsernamePasswordAuthenticationToken)
+activate AuthMgr
+
+AuthMgr -> UserDetails: loadUserByUsername(email)
+activate UserDetails
+
+UserDetails -> Repo: findByEmail(email)
+activate Repo
+Repo -> DB: SELECT * FROM users\nWHERE email = ?
+activate DB
+DB --> Repo: User entity
+deactivate DB
+Repo --> UserDetails: Optional<User>
+deactivate Repo
+
+UserDetails -> UserDetails: Create CustomUserDetails\nfrom User entity
+UserDetails --> AuthMgr: CustomUserDetails
+deactivate UserDetails
+
+AuthMgr -> AuthMgr: Verify password\nusing PasswordEncoder
+AuthMgr --> Service: Authentication
+deactivate AuthMgr
+
+Service -> JWT: generateToken(email)
+activate JWT
+JWT --> Service: JWT token
+deactivate JWT
+
+Service -> Repo: findByEmail(email)
+activate Repo
+Repo -> DB: SELECT * FROM users\nWHERE email = ?
+activate DB
+DB --> Repo: User
+deactivate DB
+Repo --> Service: User
+deactivate Repo
+
+Service --> Controller: AuthResponse\n(token, email, name, role)
+deactivate Service
+
+Controller --> Axios: 200 OK\nAuthResponse
+deactivate Controller
+
+Axios --> AuthSvc: AuthResponse
+deactivate Axios
+
+AuthSvc --> UI: {token, user}
+deactivate AuthSvc
+
+UI -> UI: Store token in\nAuthContext & localStorage
+UI -> UI: Navigate to /dashboard
+deactivate UI
+
+User -> UI: View Dashboard
+
+@enduml

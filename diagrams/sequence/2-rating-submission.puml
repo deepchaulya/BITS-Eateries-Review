@@ -1,0 +1,199 @@
+@startuml Rating Submission Flow
+title Submit Rating for Outlet or Food Item
+
+actor User
+participant "OutletDetails Page" as UI
+participant "StarRating Component" as Star
+participant "ratingService" as RatingSvc
+participant "Axios" as Axios
+participant "JwtAuthenticationFilter" as JwtFilter
+participant "RatingController" as Controller
+participant "RatingService" as Service
+participant "UserRepository" as UserRepo
+participant "OutletRepository" as OutletRepo
+participant "FoodItemRepository" as FoodRepo
+participant "RatingRepository" as RatingRepo
+database "Database" as DB
+
+User -> UI: Click on star rating\n(or food item rating)
+activate UI
+
+UI -> Star: Display rating modal
+activate Star
+
+User -> Star: Select stars (1-5)\nEnter review text\nChoose anonymous option
+
+Star -> UI: Submit rating form
+deactivate Star
+
+UI -> UI: Prepare RatingRequest\n{outletId/foodItemId,\nstars, reviewText,\nisAnonymous}
+
+UI -> RatingSvc: createRating(ratingData)
+activate RatingSvc
+
+RatingSvc -> Axios: POST /api/ratings\nHeaders: {Authorization: Bearer <token>}\nBody: RatingRequest
+activate Axios
+
+Axios -> JwtFilter: Filter request
+activate JwtFilter
+
+JwtFilter -> JwtFilter: Extract JWT from header
+JwtFilter -> JwtFilter: Validate token
+JwtFilter -> JwtFilter: Extract user email
+JwtFilter -> JwtFilter: Set Authentication\nin SecurityContext
+JwtFilter -> Controller: Forward request
+deactivate JwtFilter
+
+activate Controller
+
+Controller -> Service: createRating(ratingRequest, email)
+activate Service
+
+Service -> UserRepo: findByEmail(email)
+activate UserRepo
+UserRepo -> DB: SELECT * FROM users\nWHERE email = ?
+activate DB
+DB --> UserRepo: User
+deactivate DB
+UserRepo --> Service: User
+deactivate UserRepo
+
+alt Rating for Outlet
+    Service -> OutletRepo: findById(outletId)
+    activate OutletRepo
+    OutletRepo -> DB: SELECT * FROM outlets\nWHERE id = ?
+    activate DB
+    DB --> OutletRepo: Outlet
+    deactivate DB
+    OutletRepo --> Service: Optional<Outlet>
+    deactivate OutletRepo
+
+    Service -> Service: Create Rating\n(user, outlet, stars, reviewText)
+else Rating for Food Item
+    Service -> FoodRepo: findById(foodItemId)
+    activate FoodRepo
+    FoodRepo -> DB: SELECT * FROM food_items\nWHERE id = ?
+    activate DB
+    DB --> FoodRepo: FoodItem
+    deactivate DB
+    FoodRepo --> Service: Optional<FoodItem>
+    deactivate FoodRepo
+
+    Service -> Service: Create Rating\n(user, foodItem, stars, reviewText)
+end
+
+Service -> RatingRepo: save(rating)
+activate RatingRepo
+RatingRepo -> DB: INSERT INTO ratings\n(user_id, outlet_id/food_item_id,\nstars, review_text, is_anonymous)
+activate DB
+DB --> RatingRepo: Rating entity
+deactivate DB
+RatingRepo --> Service: Rating
+deactivate RatingRepo
+
+Service -> Service: Update average rating\nand total ratings count
+
+alt Rating for Outlet
+    Service -> OutletRepo: save(outlet)
+    activate OutletRepo
+    OutletRepo -> DB: UPDATE outlets\nSET average_rating = ?,\ntotal_ratings = ?
+    activate DB
+    DB --> OutletRepo: Outlet
+    deactivate DB
+    OutletRepo --> Service: Outlet
+    deactivate OutletRepo
+else Rating for Food Item
+    Service -> FoodRepo: save(foodItem)
+    activate FoodRepo
+    FoodRepo -> DB: UPDATE food_items\nSET average_rating = ?,\ntotal_ratings = ?
+    activate DB
+    DB --> FoodRepo: FoodItem
+    deactivate DB
+    FoodRepo --> Service: FoodItem
+    deactivate FoodRepo
+end
+
+Service -> Service: Convert to RatingResponse\n(hide user name if anonymous)
+Service --> Controller: RatingResponse
+deactivate Service
+
+Controller --> Axios: 201 CREATED\nRatingResponse
+deactivate Controller
+
+Axios --> RatingSvc: RatingResponse
+deactivate Axios
+
+RatingSvc --> UI: Success
+deactivate RatingSvc
+
+UI -> UI: Refresh ratings list
+UI -> UI: Update average rating display
+UI -> UI: Close rating modal
+UI --> User: Show success message
+deactivate UI
+
+@enduml
+
+@startuml View Ratings Flow
+title View Ratings for Outlet or Food Item
+
+actor User
+participant "OutletDetails Page" as UI
+participant "outletService" as OutletSvc
+participant "Axios" as Axios
+participant "JwtAuthenticationFilter" as JwtFilter
+participant "OutletController" as Controller
+participant "OutletService" as Service
+participant "OutletRepository" as Repo
+database "Database" as DB
+
+User -> UI: Navigate to outlet details page
+activate UI
+
+UI -> UI: useEffect on component mount
+
+UI -> OutletSvc: getOutletById(outletId)
+activate OutletSvc
+
+OutletSvc -> Axios: GET /api/outlets/{id}\nHeaders: {Authorization: Bearer <token>}
+activate Axios
+
+Axios -> JwtFilter: Filter request
+activate JwtFilter
+JwtFilter -> JwtFilter: Validate JWT token
+JwtFilter -> Controller: Forward request
+deactivate JwtFilter
+
+activate Controller
+
+Controller -> Service: getOutletById(id)
+activate Service
+
+Service -> Repo: findById(id)
+activate Repo
+Repo -> DB: SELECT o.*, f.*, r.*\nFROM outlets o\nLEFT JOIN food_items f ON f.outlet_id = o.id\nLEFT JOIN ratings r ON r.outlet_id = o.id\n   OR r.food_item_id = f.id\nWHERE o.id = ?
+activate DB
+DB --> Repo: Outlet with FoodItems\nand Ratings (JPA eager fetch)
+deactivate DB
+Repo --> Service: Optional<Outlet>
+deactivate Repo
+
+Service --> Controller: Outlet (with ratings)
+deactivate Service
+
+Controller --> Axios: 200 OK\nOutlet with embedded ratings
+deactivate Controller
+
+Axios --> OutletSvc: Outlet data
+deactivate Axios
+
+OutletSvc --> UI: {outlet, foodItems, ratings}
+deactivate OutletSvc
+
+UI -> UI: Group ratings by outlet/food item
+UI -> UI: Calculate and display\naverage ratings
+
+UI --> User: Display outlet details,\nfood items, and all ratings
+deactivate UI
+
+@enduml
